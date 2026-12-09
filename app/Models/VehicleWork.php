@@ -16,7 +16,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'title',
     'date',
     'cycle',
-    'is_completed',
     'status',
     'notes',
 ])]
@@ -24,6 +23,13 @@ class VehicleWork extends Model
 {
     /** @use HasFactory<VehicleWorkFactory> */
     use HasFactory;
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'status' => 0,
+    ];
 
     /**
      * @var array<string, string>
@@ -34,7 +40,7 @@ class VehicleWork extends Model
         'type_id' => 'integer',
         'date' => 'date',
         'cycle' => VehicleWorkCycle::class,
-        'is_completed' => 'boolean',
+        'status' => 'integer',
     ];
 
     /**

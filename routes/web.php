@@ -10,3 +10,4 @@ Route::get('/', function () {
 Route::match(['get', 'post'], '/vehicle/add-info', [VehicleWorkController::class, 'store'])->middleware('jwt.auth');
 Route::match(['get', 'post'], '/vehicle/info-types', [VehicleWorkController::class, 'infoTypes'])->middleware('jwt.auth');
 Route::match(['get', 'post'], '/vehicle/info-list', [VehicleWorkController::class, 'infoList'])->middleware('jwt.auth');
+Route::match(['get', 'post'], '/vehicle/update-info-status', [VehicleWorkController::class, 'updateStatus'])->middleware('jwt.auth');

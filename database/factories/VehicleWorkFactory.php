@@ -27,8 +27,7 @@ class VehicleWorkFactory extends Factory
             'title' => fake()->sentence(3),
             'date' => fake()->dateTimeBetween('now', '+1 year')->format('Y-m-d'),
             'cycle' => fake()->randomElement([1, 2, 3, 4]),
-            'is_completed' => false,
-            'status' => 'pending',
+            'status' => 0,
             'notes' => fake()->sentence(),
         ];
     }

@@ -91,6 +91,7 @@ test('user can successfully add work info for a vehicle', function () {
         'title' => 'Engine Oil and Filter Replacement',
         'date' => '2026-10-25',
         'cycle' => 1,
+        'status' => 0,
     ]);
 });
 
@@ -409,6 +410,7 @@ test('vehicle info-list returns all vehicle works for user when id is null', fun
         'title' => 'Car Oil Change',
         'date' => '2026-10-25',
         'cycle' => 1,
+        'status' => 0,
     ]);
 
     VehicleWork::create([
@@ -436,6 +438,7 @@ test('vehicle info-list returns all vehicle works for user when id is null', fun
                         'type' => ['id', 'name'],
                         'title',
                         'date',
+                        'status',
                     ],
                 ],
             ],
@@ -466,6 +469,7 @@ test('vehicle info-list filters by vehicle id when id is provided', function () 
         'title' => 'Innova Service',
         'date' => '2026-10-25',
         'cycle' => 1,
+        'status' => 0,
     ]);
 
     VehicleWork::create([
@@ -491,7 +495,8 @@ test('vehicle info-list filters by vehicle id when id is provided', function () 
         ->and($response->json('data.status.0.title'))->toBe('Innova Service')
         ->and($response->json('data.status.0.date'))->toBe('25-10-2026')
         ->and($response->json('data.status.0.type.id'))->toBe(1)
-        ->and($response->json('data.status.0.type.name'))->toBe('Alert');
+        ->and($response->json('data.status.0.type.name'))->toBe('Alert')
+        ->and($response->json('data.status.0.status'))->toBe(0);
 });
 
 test('vehicle info-list returns 404 when id belongs to another user', function () {
@@ -543,8 +548,152 @@ test('vehicle info-list works via /vehicle/info-list and POST', function () {
                     [
                         'title' => 'General Inspection',
                         'date' => '01-11-2026',
+                        'status' => 0,
                     ],
                 ],
+            ],
+        ]);
+});
+
+test('vehicle update-info-status endpoint requires authentication', function () {
+    $this->postJson('/api/vehicle/update-info-status', [])->assertStatus(401);
+    $this->postJson('/vehicle/update-info-status', [])->assertStatus(401);
+});
+
+test('vehicle update-info-status sets status to 1 by default', function () {
+    [$user, $token] = createAuthUserForWork();
+    $vehicle = createVehicleForUser($user);
+
+    $work = VehicleWork::create([
+        'user_id' => $user->id,
+        'vehicle_id' => $vehicle->id,
+        'type_id' => 1,
+        'title' => 'Brake Inspection',
+        'date' => '2026-11-10',
+        'cycle' => 1,
+    ]);
+
+    $response = $this->withHeader('Authorization', "Bearer {$token}")
+        ->postJson('/api/vehicle/update-info-status', [
+            'id' => $work->id,
+        ]);
+
+    $response
+        ->assertOk()
+        ->assertJson([
+            'hasError' => false,
+            'errorCode' => 0,
+            'data' => [
+                'isSuccess' => true,
+                'id' => $work->id,
+                'status' => 1,
+            ],
+        ]);
+
+    $this->assertDatabaseHas('vehicle_works', [
+        'id' => $work->id,
+        'status' => 1,
+    ]);
+});
+
+test('vehicle update-info-status allows explicit 0 or 1 status and rejects invalid status', function () {
+    [$user, $token] = createAuthUserForWork();
+    $vehicle = createVehicleForUser($user);
+
+    $work = VehicleWork::create([
+        'user_id' => $user->id,
+        'vehicle_id' => $vehicle->id,
+        'type_id' => 1,
+        'title' => 'Tire Rotation',
+        'date' => '2026-11-15',
+        'cycle' => 1,
+        'status' => 1,
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token}")
+        ->postJson('/api/vehicle/update-info-status', [
+            'id' => $work->id,
+            'status' => 0,
+        ])
+        ->assertOk()
+        ->assertJson([
+            'data' => [
+                'isSuccess' => true,
+                'status' => 0,
+            ],
+        ]);
+
+    $this->assertDatabaseHas('vehicle_works', [
+        'id' => $work->id,
+        'status' => 0,
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token}")
+        ->postJson('/api/vehicle/update-info-status', [
+            'id' => $work->id,
+            'status' => 2,
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['status']);
+});
+
+test('vehicle update-info-status returns 404 when work belongs to another user', function () {
+    [$user1, $token1] = createAuthUserForWork();
+
+    $state = State::first();
+    $user2 = User::create([
+        'name' => 'Another User',
+        'mobile_number' => '9876588888',
+        'country_code' => '+91',
+        'state_id' => $state->id,
+        'terms_accepted' => true,
+    ]);
+    $otherVehicle = createVehicleForUser($user2);
+
+    $otherWork = VehicleWork::create([
+        'user_id' => $user2->id,
+        'vehicle_id' => $otherVehicle->id,
+        'type_id' => 1,
+        'title' => 'Other User Work',
+        'date' => '2026-11-20',
+        'cycle' => 1,
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token1}")
+        ->postJson('/api/vehicle/update-info-status', [
+            'id' => $otherWork->id,
+        ])
+        ->assertStatus(404)
+        ->assertJson([
+            'hasError' => true,
+            'errorCode' => 404,
+            'message' => 'Vehicle work not found.',
+        ]);
+});
+
+test('vehicle update-info-status works via /vehicle/update-info-status', function () {
+    [$user, $token] = createAuthUserForWork();
+    $vehicle = createVehicleForUser($user);
+
+    $work = VehicleWork::create([
+        'user_id' => $user->id,
+        'vehicle_id' => $vehicle->id,
+        'type_id' => 1,
+        'title' => 'Coolant Flush',
+        'date' => '2026-11-25',
+        'cycle' => 1,
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token}")
+        ->postJson('/vehicle/update-info-status', [
+            'id' => $work->id,
+        ])
+        ->assertOk()
+        ->assertJson([
+            'data' => [
+                'isSuccess' => true,
+                'id' => $work->id,
+                'status' => 1,
             ],
         ]);
 });

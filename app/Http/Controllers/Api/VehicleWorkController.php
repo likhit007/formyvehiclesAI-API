@@ -82,6 +82,7 @@ class VehicleWorkController extends Controller
             'title' => trim($data['title']),
             'date' => $workDate,
             'cycle' => (int) $data['cycle'],
+            'status' => 0,
         ]);
 
         return $this->apiResponse(
@@ -187,6 +188,7 @@ class VehicleWorkController extends Controller
                 'title' => $work->title,
                 'date' => $work->date ? $work->date->format('d-m-Y') : '',
                 'cycle' => $work->cycle instanceof VehicleWorkCycle ? $work->cycle->value : (int) $work->cycle,
+                'status' => (int) ($work->status ?? 0),
             ];
         })->values()->all();
 
@@ -196,6 +198,51 @@ class VehicleWorkController extends Controller
             'Vehicle work info list retrieved successfully.',
             [
                 'status' => $status,
+            ],
+        );
+    }
+
+    /**
+     * Update the status of a vehicle work (defaults to 1 / completed).
+     */
+    public function updateStatus(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'id' => ['required_without:work_id', 'nullable', 'integer'],
+            'work_id' => ['required_without:id', 'nullable', 'integer'],
+            'status' => ['nullable', 'integer', Rule::in([0, 1])],
+        ]);
+
+        $workId = $data['id'] ?? $data['work_id'];
+        $status = isset($data['status']) ? (int) $data['status'] : 1;
+
+        $work = $request->user()->vehicleWorks()->find($workId);
+
+        if (! $work) {
+            return $this->apiResponse(
+                true,
+                404,
+                'Vehicle work not found.',
+                [
+                    'isSuccess' => false,
+                    'statusMessage' => 'Vehicle work not found or does not belong to the authenticated user.',
+                ],
+            );
+        }
+
+        $work->update([
+            'status' => $status,
+        ]);
+
+        return $this->apiResponse(
+            false,
+            0,
+            'Vehicle work status updated successfully.',
+            [
+                'isSuccess' => true,
+                'statusMessage' => 'Vehicle work status updated successfully.',
+                'id' => $work->id,
+                'status' => (int) $work->status,
             ],
         );
     }
