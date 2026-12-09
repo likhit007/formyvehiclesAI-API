@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'cycle',
     'status',
     'notes',
+    'description',
 ])]
 class VehicleWork extends Model
 {
@@ -41,6 +42,7 @@ class VehicleWork extends Model
         'date' => 'date',
         'cycle' => VehicleWorkCycle::class,
         'status' => 'integer',
+        'description' => 'array',
     ];
 
     /**

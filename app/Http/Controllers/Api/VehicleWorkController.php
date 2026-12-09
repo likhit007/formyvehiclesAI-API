@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Vehicle;
 use App\Models\VehicleWork;
 use App\Models\VehicleWorkType;
+use App\Services\GeminiVehicleWorkDescriptionService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -198,6 +199,77 @@ class VehicleWorkController extends Controller
             'Vehicle work info list retrieved successfully.',
             [
                 'status' => $status,
+            ],
+        );
+    }
+
+    /**
+     * Return details for a vehicle work with lazy Gemini AI description caching.
+     */
+    public function infoDetails(Request $request, GeminiVehicleWorkDescriptionService $geminiService): JsonResponse
+    {
+        $data = $request->validate([
+            'id' => ['required', 'integer'],
+        ]);
+
+        $work = $request->user()
+            ->vehicleWorks()
+            ->with([
+                'type',
+                'vehicle.brand',
+                'vehicle.vehicleModel',
+            ])
+            ->find((int) $data['id']);
+
+        if (! $work) {
+            return $this->apiResponse(
+                true,
+                404,
+                'Vehicle work not found.',
+                null,
+            );
+        }
+
+        $description = $work->description;
+
+        if (! is_array($description) || $description === []) {
+            $generated = $geminiService->generate($work);
+
+            if ($generated === null) {
+                return $this->apiResponse(
+                    true,
+                    502,
+                    'Unable to generate vehicle work description at the moment.',
+                    null,
+                );
+            }
+
+            $work->update(['description' => $generated]);
+            $description = $generated;
+        }
+
+        $vehicle = $work->vehicle;
+
+        return $this->apiResponse(
+            false,
+            0,
+            'Vehicle work details retrieved successfully.',
+            [
+                'id' => $work->id,
+                'vehicle_id' => $work->vehicle_id,
+                'type' => $work->type ? [
+                    'id' => $work->type->id,
+                    'name' => $work->type->name,
+                    'slug' => $work->type->slug,
+                    'icon' => $work->type->icon,
+                ] : null,
+                'title' => $work->title,
+                'date' => $work->date ? $work->date->format('d-m-Y') : '',
+                'vehicle_model' => $vehicle?->model_name ?? $vehicle?->vehicleModel?->name ?? '',
+                'vehicle_name' => $vehicle?->registration_number ?? '',
+                'cycle' => $work->cycle instanceof VehicleWorkCycle ? $work->cycle->value : (int) $work->cycle,
+                'status' => (int) ($work->status ?? 0),
+                'description' => array_values($description),
             ],
         );
     }

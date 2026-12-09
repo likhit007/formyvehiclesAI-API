@@ -47,6 +47,7 @@ Route::middleware('jwt.auth')->group(function () {
         Route::match(['get', 'post'], '/add-info', [VehicleWorkController::class, 'store'])->name('vehicle.add-info');
         Route::match(['get', 'post'], '/info-types', [VehicleWorkController::class, 'infoTypes'])->name('vehicle.info-types');
         Route::match(['get', 'post'], '/info-list', [VehicleWorkController::class, 'infoList'])->name('vehicle.info-list');
+        Route::match(['get', 'post'], '/info-details', [VehicleWorkController::class, 'infoDetails'])->name('vehicle.info-details');
         Route::match(['get', 'post'], '/update-info-status', [VehicleWorkController::class, 'updateStatus'])->name('vehicle.update-info-status');
         Route::match(['get', 'post'], '/work-types-list', [VehicleWorkController::class, 'types'])->name('vehicle.work-types.list');
         Route::get('/work-types', [VehicleWorkController::class, 'types'])->name('vehicle.work-types.index');

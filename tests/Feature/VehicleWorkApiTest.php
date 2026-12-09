@@ -7,6 +7,7 @@ use App\Models\Vehicle;
 use App\Models\VehicleWork;
 use App\Services\JwtService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
@@ -696,4 +697,198 @@ test('vehicle update-info-status works via /vehicle/update-info-status', functio
                 'status' => 1,
             ],
         ]);
+});
+
+test('vehicle info-details endpoint requires authentication', function () {
+    $this->getJson('/api/vehicle/info-details?id=1')->assertStatus(401);
+});
+
+test('vehicle info-details returns 404 when work belongs to another user', function () {
+    [$user1, $token1] = createAuthUserForWork();
+
+    $state = State::first();
+    $user2 = User::create([
+        'name' => 'Second Owner',
+        'mobile_number' => '9876577777',
+        'country_code' => '+91',
+        'state_id' => $state->id,
+        'terms_accepted' => true,
+    ]);
+    $otherVehicle = createVehicleForUser($user2);
+
+    $otherWork = VehicleWork::create([
+        'user_id' => $user2->id,
+        'vehicle_id' => $otherVehicle->id,
+        'type_id' => 1,
+        'title' => 'Other Owner Oil Change',
+        'date' => '2026-12-15',
+        'cycle' => 1,
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token1}")
+        ->getJson("/api/vehicle/info-details?id={$otherWork->id}")
+        ->assertStatus(404)
+        ->assertJson([
+            'hasError' => true,
+            'errorCode' => 404,
+            'message' => 'Vehicle work not found.',
+        ]);
+});
+
+test('vehicle info-details lazily generates and caches gemini description', function () {
+    config(['services.gemini.api_key' => 'test-gemini-key']);
+
+    [$user, $token] = createAuthUserForWork();
+    $vehicle = createVehicleForUser($user);
+
+    $work = VehicleWork::create([
+        'user_id' => $user->id,
+        'vehicle_id' => $vehicle->id,
+        'type_id' => 1,
+        'title' => 'Oil Change Due',
+        'date' => '2026-12-15',
+        'cycle' => 1,
+    ]);
+
+    expect($work->fresh()->description)->toBeNull();
+
+    $bullets = [
+        'Engine oil lubricates moving parts and prevents overheating.',
+        'Schedule an oil and filter replacement soon.',
+    ];
+
+    Http::fake([
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent' => Http::response([
+            'candidates' => [
+                [
+                    'content' => [
+                        'parts' => [
+                            ['text' => json_encode($bullets)],
+                        ],
+                    ],
+                ],
+            ],
+        ], 200),
+    ]);
+
+    $response = $this->withHeader('Authorization', "Bearer {$token}")
+        ->getJson("/api/vehicle/info-details?id={$work->id}");
+
+    $response
+        ->assertOk()
+        ->assertJson([
+            'hasError' => false,
+            'errorCode' => 0,
+            'data' => [
+                'id' => $work->id,
+                'title' => 'Oil Change Due',
+                'vehicle_model' => 'Innova Crysta',
+                'vehicle_name' => 'KL 07 CD 1234',
+                'status' => 0,
+                'description' => $bullets,
+            ],
+        ]);
+
+    expect($work->fresh()->description)->toBe($bullets);
+
+    Http::fake();
+
+    $cachedResponse = $this->withHeader('Authorization', "Bearer {$token}")
+        ->getJson("/api/vehicle/info-details?id={$work->id}");
+
+    $cachedResponse
+        ->assertOk()
+        ->assertJson([
+            'data' => [
+                'id' => $work->id,
+                'description' => $bullets,
+            ],
+        ]);
+
+    Http::assertNothingSent();
+});
+
+test('vehicle info-details falls back to gemini-3.5-flash-lite on 429 or 503 and strips code fences', function () {
+    config(['services.gemini.api_key' => 'test-gemini-key']);
+
+    [$user, $token] = createAuthUserForWork();
+    $vehicle = createVehicleForUser($user);
+
+    $work = VehicleWork::create([
+        'user_id' => $user->id,
+        'vehicle_id' => $vehicle->id,
+        'type_id' => 1,
+        'title' => 'Brake Pad Check',
+        'date' => '2026-12-20',
+        'cycle' => 1,
+    ]);
+
+    $bullets = ['Inspect brake pads for wear.', 'Replace pads if thickness is below limit.'];
+
+    Http::fake([
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent' => Http::response([], 503),
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::response([
+            'candidates' => [
+                [
+                    'content' => [
+                        'parts' => [
+                            ['text' => "```json\n".json_encode($bullets)."\n```"],
+                        ],
+                    ],
+                ],
+            ],
+        ], 200),
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token}")
+        ->getJson("/api/vehicle/info-details?id={$work->id}")
+        ->assertOk()
+        ->assertJson([
+            'data' => [
+                'id' => $work->id,
+                'description' => $bullets,
+            ],
+        ]);
+
+    expect($work->fresh()->description)->toBe($bullets);
+});
+
+test('vehicle info-details does not cache invalid gemini response', function () {
+    config(['services.gemini.api_key' => 'test-gemini-key']);
+
+    [$user, $token] = createAuthUserForWork();
+    $vehicle = createVehicleForUser($user);
+
+    $work = VehicleWork::create([
+        'user_id' => $user->id,
+        'vehicle_id' => $vehicle->id,
+        'type_id' => 1,
+        'title' => 'Battery Check',
+        'date' => '2026-12-22',
+        'cycle' => 1,
+    ]);
+
+    Http::fake([
+        '*' => Http::response([
+            'candidates' => [
+                [
+                    'content' => [
+                        'parts' => [
+                            ['text' => 'not valid json'],
+                        ],
+                    ],
+                ],
+            ],
+        ], 200),
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token}")
+        ->getJson("/api/vehicle/info-details?id={$work->id}")
+        ->assertStatus(502)
+        ->assertJson([
+            'hasError' => true,
+            'errorCode' => 502,
+        ]);
+
+    expect($work->fresh()->description)->toBeNull();
 });
