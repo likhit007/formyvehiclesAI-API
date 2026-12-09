@@ -37,6 +37,13 @@ return [
 
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
+        'primary_model' => env('GEMINI_PRIMARY_MODEL', 'gemini-3.5-flash'),
+        'fallback_model' => env('GEMINI_FALLBACK_MODEL', 'gemini-3.5-flash-lite'),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 15),
+        'description_version' => (int) env('GEMINI_DESCRIPTION_VERSION', 1),
+        'rate_limit_per_minute' => (int) env('GEMINI_RATE_LIMIT_PER_MINUTE', 10),
+        'retry_cooldown_seconds' => (int) env('GEMINI_RETRY_COOLDOWN_SECONDS', 60),
+        'lock_ttl_seconds' => (int) env('GEMINI_LOCK_TTL_SECONDS', 30),
     ],
 
 ];

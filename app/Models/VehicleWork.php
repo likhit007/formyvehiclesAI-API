@@ -19,17 +19,33 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'notes',
     'description',
+    'description_status',
+    'description_skip_reason',
+    'description_generated_at',
+    'description_last_attempt_at',
+    'description_version',
 ])]
 class VehicleWork extends Model
 {
     /** @use HasFactory<VehicleWorkFactory> */
     use HasFactory;
 
+    public const DESCRIPTION_STATUS_PENDING = 'pending';
+
+    public const DESCRIPTION_STATUS_GENERATING = 'generating';
+
+    public const DESCRIPTION_STATUS_GENERATED = 'generated';
+
+    public const DESCRIPTION_STATUS_SKIPPED = 'skipped';
+
+    public const DESCRIPTION_STATUS_FAILED = 'failed';
+
     /**
      * @var array<string, mixed>
      */
     protected $attributes = [
         'status' => 0,
+        'description_status' => self::DESCRIPTION_STATUS_PENDING,
     ];
 
     /**
@@ -43,7 +59,25 @@ class VehicleWork extends Model
         'cycle' => VehicleWorkCycle::class,
         'status' => 'integer',
         'description' => 'array',
+        'description_generated_at' => 'datetime',
+        'description_last_attempt_at' => 'datetime',
+        'description_version' => 'integer',
     ];
+
+    /**
+     * Reset cached AI description when relevant service fields change.
+     */
+    protected static function booted(): void
+    {
+        static::updating(function (VehicleWork $work): void {
+            if ($work->isDirty(['title', 'type_id', 'date', 'vehicle_id'])) {
+                $work->description = null;
+                $work->description_status = self::DESCRIPTION_STATUS_PENDING;
+                $work->description_skip_reason = null;
+                $work->description_generated_at = null;
+            }
+        });
+    }
 
     /**
      * @return BelongsTo<User, $this>

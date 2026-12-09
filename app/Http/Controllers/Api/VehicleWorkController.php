@@ -7,10 +7,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Vehicle;
 use App\Models\VehicleWork;
 use App\Models\VehicleWorkType;
+use App\Rules\ValidServiceTitle;
 use App\Services\GeminiVehicleWorkDescriptionService;
+use App\Services\ServiceTitleValidator;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 
 class VehicleWorkController extends Controller
@@ -46,7 +50,7 @@ class VehicleWorkController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'title' => ['required', 'string', 'max:255'],
+            'title' => ['required', 'string', 'max:150', new ValidServiceTitle],
             'vehicle_id' => ['required', 'integer', 'exists:vehicles,id'],
             'type_id' => ['required', 'integer', 'exists:vehicle_work_types,id'],
             'date' => ['required', 'string', 'date_format:d-m-Y,j-n-Y'],
@@ -212,7 +216,8 @@ class VehicleWorkController extends Controller
             'id' => ['required', 'integer'],
         ]);
 
-        $work = $request->user()
+        $user = $request->user();
+        $work = $user
             ->vehicleWorks()
             ->with([
                 'type',
@@ -230,24 +235,153 @@ class VehicleWorkController extends Controller
             );
         }
 
-        $description = $work->description;
+        $currentVersion = (int) config('services.gemini.description_version', 1);
 
-        if (! is_array($description) || $description === []) {
+        if (
+            $work->description_status === VehicleWork::DESCRIPTION_STATUS_GENERATED
+            && is_array($work->description)
+            && $work->description !== []
+            && (int) ($work->description_version ?? 0) === $currentVersion
+        ) {
+            return $this->formatInfoDetailsResponse($work, null);
+        }
+
+        if (
+            $work->description_status === VehicleWork::DESCRIPTION_STATUS_SKIPPED
+            && (int) ($work->description_version ?? 0) === $currentVersion
+        ) {
+            return $this->formatInfoDetailsResponse(
+                $work,
+                $work->description_skip_reason ?? 'Service title is not eligible for AI description generation.',
+            );
+        }
+
+        $validation = ServiceTitleValidator::validateServiceTitle(
+            (string) $work->title,
+            $work->type?->slug,
+        );
+
+        if (! $validation['valid']) {
+            $work->update([
+                'description' => null,
+                'description_status' => VehicleWork::DESCRIPTION_STATUS_SKIPPED,
+                'description_skip_reason' => $validation['reason'],
+                'description_version' => $currentVersion,
+            ]);
+
+            return $this->formatInfoDetailsResponse($work, $validation['reason']);
+        }
+
+        $cooldownSeconds = max(0, (int) config('services.gemini.retry_cooldown_seconds', 60));
+        if (
+            $work->description_status === VehicleWork::DESCRIPTION_STATUS_FAILED
+            && $work->description_last_attempt_at !== null
+            && $work->description_last_attempt_at->diffInSeconds(now()) < $cooldownSeconds
+        ) {
+            return $this->formatInfoDetailsResponse(
+                $work,
+                'AI description generation is temporarily unavailable. Please try again shortly.',
+            );
+        }
+
+        $rateLimitKey = "gemini-info-details:user:{$user->id}";
+        $maxAttempts = max(1, (int) config('services.gemini.rate_limit_per_minute', 10));
+
+        if (RateLimiter::tooManyAttempts($rateLimitKey, $maxAttempts)) {
+            return $this->formatInfoDetailsResponse(
+                $work,
+                'Too many AI description requests. Please try again in a minute.',
+            );
+        }
+
+        $lockTtl = max(5, (int) config('services.gemini.lock_ttl_seconds', 30));
+        $lock = Cache::lock("vehicle-work:generate-description:{$work->id}", $lockTtl);
+
+        if (! $lock->get()) {
+            return $this->formatInfoDetailsResponse(
+                $work,
+                'AI description generation is already in progress. Please refresh shortly.',
+            );
+        }
+
+        try {
+            $work->refresh();
+            $work->load(['type', 'vehicle.brand', 'vehicle.vehicleModel']);
+
+            if (
+                $work->description_status === VehicleWork::DESCRIPTION_STATUS_GENERATED
+                && is_array($work->description)
+                && $work->description !== []
+                && (int) ($work->description_version ?? 0) === $currentVersion
+            ) {
+                return $this->formatInfoDetailsResponse($work, null);
+            }
+
+            RateLimiter::hit($rateLimitKey, 60);
+
+            $snapshot = [
+                'title' => $work->title,
+                'type_id' => $work->type_id,
+                'date' => $work->date?->format('Y-m-d'),
+                'vehicle_id' => $work->vehicle_id,
+            ];
+
+            $work->update([
+                'description_status' => VehicleWork::DESCRIPTION_STATUS_GENERATING,
+                'description_last_attempt_at' => now(),
+            ]);
+
             $generated = $geminiService->generate($work);
 
-            if ($generated === null) {
-                return $this->apiResponse(
-                    true,
-                    502,
-                    'Unable to generate vehicle work description at the moment.',
-                    null,
+            $fresh = $work->fresh(['type', 'vehicle.brand', 'vehicle.vehicleModel']);
+            if (! $fresh) {
+                return $this->apiResponse(true, 404, 'Vehicle work not found.', null);
+            }
+
+            $wasEditedDuringGeneration = $fresh->title !== $snapshot['title']
+                || (int) $fresh->type_id !== (int) $snapshot['type_id']
+                || $fresh->date?->format('Y-m-d') !== $snapshot['date']
+                || (int) $fresh->vehicle_id !== (int) $snapshot['vehicle_id'];
+
+            if ($wasEditedDuringGeneration) {
+                return $this->formatInfoDetailsResponse(
+                    $fresh,
+                    'Service details were updated. Please refresh to generate an updated description.',
                 );
             }
 
-            $work->update(['description' => $generated]);
-            $description = $generated;
-        }
+            if ($generated === null) {
+                $fresh->update([
+                    'description' => null,
+                    'description_status' => VehicleWork::DESCRIPTION_STATUS_FAILED,
+                    'description_last_attempt_at' => now(),
+                ]);
 
+                return $this->formatInfoDetailsResponse(
+                    $fresh,
+                    'Unable to generate AI description right now. Your service details are still available.',
+                );
+            }
+
+            $fresh->update([
+                'description' => $generated,
+                'description_status' => VehicleWork::DESCRIPTION_STATUS_GENERATED,
+                'description_skip_reason' => null,
+                'description_generated_at' => now(),
+                'description_version' => $currentVersion,
+            ]);
+
+            return $this->formatInfoDetailsResponse($fresh, null);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Format the standardized response for vehicle work info details.
+     */
+    private function formatInfoDetailsResponse(VehicleWork $work, ?string $descriptionMessage): JsonResponse
+    {
         $vehicle = $work->vehicle;
 
         return $this->apiResponse(
@@ -264,12 +398,16 @@ class VehicleWorkController extends Controller
                     'icon' => $work->type->icon,
                 ] : null,
                 'title' => $work->title,
-                'date' => $work->date ? $work->date->format('d-m-Y') : '',
+                'date' => $work->date ? $work->date->format('Y-m-d') : '',
                 'vehicle_model' => $vehicle?->model_name ?? $vehicle?->vehicleModel?->name ?? '',
                 'vehicle_name' => $vehicle?->registration_number ?? '',
+                'reminder_time' => null,
+                'is_reminder_enabled' => false,
                 'cycle' => $work->cycle instanceof VehicleWorkCycle ? $work->cycle->value : (int) $work->cycle,
                 'status' => (int) ($work->status ?? 0),
-                'description' => array_values($description),
+                'description_status' => $work->description_status ?? VehicleWork::DESCRIPTION_STATUS_PENDING,
+                'description_message' => $descriptionMessage,
+                'description' => is_array($work->description) && $work->description !== [] ? $work->description : null,
             ],
         );
     }

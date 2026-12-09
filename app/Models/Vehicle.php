@@ -48,6 +48,23 @@ class Vehicle extends Model
     ];
 
     /**
+     * Invalidate cached vehicle work descriptions when relevant vehicle specs change.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Vehicle $vehicle): void {
+            if ($vehicle->wasChanged(['brand_id', 'vehicle_model_id', 'model_name', 'year', 'fuel_type', 'gear_type'])) {
+                $vehicle->works()->update([
+                    'description' => null,
+                    'description_status' => VehicleWork::DESCRIPTION_STATUS_PENDING,
+                    'description_skip_reason' => null,
+                    'description_generated_at' => null,
+                ]);
+            }
+        });
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
