@@ -40,7 +40,7 @@ class GeminiTitleRelevanceService
         }
 
         $fastModel = (string) config('services.gemini.fallback_model', 'gemini-3.5-flash-lite');
-        $primaryModel = (string) config('services.gemini.primary_model', 'gemini-3.5-flash');
+        $primaryModel = (string) config('services.gemini.primary_model', 'gemini-3.5-flash-lite');
 
         $payload = [
             'contents' => [

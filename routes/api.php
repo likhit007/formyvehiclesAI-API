@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BrandController;
+use App\Http\Controllers\Api\EmergencyConversationController;
 use App\Http\Controllers\Api\GenericController;
 use App\Http\Controllers\Api\StateController;
 use App\Http\Controllers\Api\VehicleController;
@@ -52,5 +53,12 @@ Route::middleware('jwt.auth')->group(function () {
         Route::match(['get', 'post'], '/work-types-list', [VehicleWorkController::class, 'types'])->name('vehicle.work-types.list');
         Route::get('/work-types', [VehicleWorkController::class, 'types'])->name('vehicle.work-types.index');
         Route::get('/works', [VehicleWorkController::class, 'index'])->name('vehicle.works.index');
+    });
+
+    Route::prefix('emergency')->group(function () {
+        Route::get('/conversation', [EmergencyConversationController::class, 'show'])->name('emergency.conversation.show');
+        Route::post('/conversation/messages', [EmergencyConversationController::class, 'sendMessage'])->name('emergency.conversation.messages');
+        Route::get('/quick-prompts', [EmergencyConversationController::class, 'quickPrompts'])->name('emergency.quick-prompts');
+        Route::delete('/conversation', [EmergencyConversationController::class, 'destroy'])->name('emergency.conversation.destroy');
     });
 });
