@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['brand_id', 'vehicle_type_id', 'name', 'vehicle_type', 'vehicle_category', 'is_active'])]
+#[Fillable(['brand_id', 'vehicle_type_id', 'name', 'vehicle_type', 'vehicle_category', 'image_url', 'is_active'])]
 class VehicleModel extends Model
 {
     /** @use HasFactory<VehicleModelFactory> */

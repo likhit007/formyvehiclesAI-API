@@ -267,3 +267,31 @@ test('user can update and delete their own vehicle', function () {
 
     $this->assertDatabaseMissing('vehicles', ['id' => $vehicle->id]);
 });
+
+test('user vehicles api returns image_url from vehicle model when vehicle image_url is null', function () {
+    [$user, $token] = createAuthenticatedUser();
+
+    $brand = Brand::create(['name' => 'Maruti Suzuki', 'vehicle_type' => 'Car']);
+    $model = VehicleModel::create([
+        'brand_id' => $brand->id,
+        'name' => 'Swift',
+        'vehicle_type' => 'Car',
+        'vehicle_category' => 'Hatchback',
+        'image_url' => 'https://example.com/swift.jpg',
+        'is_active' => true,
+    ]);
+
+    Vehicle::create([
+        'user_id' => $user->id,
+        'brand_id' => $brand->id,
+        'vehicle_model_id' => $model->id,
+        'registration_number' => 'KL 56 X 7004',
+        'model_name' => 'Swift',
+    ]);
+
+    $this->withHeader('Authorization', "Bearer {$token}")
+        ->getJson('/api/user/vehicles')
+        ->assertOk()
+        ->assertJsonPath('data.0.image_url', 'https://example.com/swift.jpg')
+        ->assertJsonPath('data.0.vehicle_model.image_url', 'https://example.com/swift.jpg');
+});

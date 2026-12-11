@@ -46,4 +46,8 @@ return [
         'lock_ttl_seconds' => (int) env('GEMINI_LOCK_TTL_SECONDS', 30),
     ],
 
+    'serper' => [
+        'api_key' => env('SERPER_API_KEY'),
+    ],
+
 ];

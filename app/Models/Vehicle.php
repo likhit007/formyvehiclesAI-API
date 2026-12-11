@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\VehicleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -61,6 +62,24 @@ class Vehicle extends Model
                     'description_generated_at' => null,
                 ]);
             }
+        });
+    }
+
+    /**
+     * Fall back to the associated vehicle model's image_url when the vehicle has none.
+     */
+    protected function imageUrl(): Attribute
+    {
+        return Attribute::get(function (?string $value): ?string {
+            if (is_string($value) && trim($value) !== '') {
+                return $value;
+            }
+
+            if ($this->relationLoaded('vehicleModel')) {
+                return $this->vehicleModel?->image_url;
+            }
+
+            return $value;
         });
     }
 

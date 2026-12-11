@@ -21,7 +21,7 @@ class VehicleController extends Controller
             ->with([
                 'vehicleType:id,name,slug,icon',
                 'brand:id,name,vehicle_type,logo',
-                'vehicleModel:id,name,vehicle_type,vehicle_category',
+                'vehicleModel:id,name,vehicle_type,vehicle_category,image_url',
             ])
             ->latest('id')
             ->get();
@@ -85,7 +85,7 @@ class VehicleController extends Controller
         $vehicle->load([
             'vehicleType:id,name,slug,icon',
             'brand:id,name,vehicle_type,logo',
-            'vehicleModel:id,name,vehicle_type,vehicle_category',
+            'vehicleModel:id,name,vehicle_type,vehicle_category,image_url',
         ]);
 
         return $this->apiResponse(false, 0, 'Vehicle added successfully.', ['is_vehicle_added' => true, 'vehicle' => $vehicle]);
@@ -154,7 +154,7 @@ class VehicleController extends Controller
         $vehicle->load([
             'vehicleType:id,name,slug,icon',
             'brand:id,name,vehicle_type,logo',
-            'vehicleModel:id,name,vehicle_type,vehicle_category',
+            'vehicleModel:id,name,vehicle_type,vehicle_category,image_url',
         ]);
 
         return $this->apiResponse(false, 0, 'Vehicle updated successfully.', $vehicle);

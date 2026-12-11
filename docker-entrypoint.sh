@@ -8,5 +8,7 @@ php artisan package:discover --ansi
 php artisan config:clear
 php artisan route:clear
 
+php artisan migrate --force
+
 # Start the Laravel application
 exec php artisan serve --host=0.0.0.0 --port="${PORT:-8080}"
