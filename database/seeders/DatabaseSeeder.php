@@ -21,6 +21,9 @@ class DatabaseSeeder extends Seeder
             VehicleWorkTypeSeeder::class,
             BrandSeeder::class,
             VehicleModelSeeder::class,
+            BannerSeeder::class,
+            EmergencyServiceSeeder::class,
+            OtherServiceSeeder::class,
         ]);
 
         // User::factory(10)->create();

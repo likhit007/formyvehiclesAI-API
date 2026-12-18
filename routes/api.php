@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BrandController;
 use App\Http\Controllers\Api\EmergencyConversationController;
 use App\Http\Controllers\Api\GenericController;
+use App\Http\Controllers\Api\OthersController;
 use App\Http\Controllers\Api\StateController;
 use App\Http\Controllers\Api\VehicleController;
 use App\Http\Controllers\Api\VehicleModelController;
@@ -16,6 +17,12 @@ Route::get('/states', [StateController::class, 'index'])->name('states.index');
 
 Route::prefix('generic')->group(function () {
     Route::match(['get', 'post'], '/app-policy', [GenericController::class, 'appPolicy'])->name('generic.app-policy');
+});
+
+Route::prefix('others')->group(function () {
+    Route::get('/banners', [OthersController::class, 'banners'])->name('others.banners');
+    Route::post('/emergency-services', [OthersController::class, 'emergencyServices'])->name('others.emergency-services');
+    Route::post('/services', [OthersController::class, 'services'])->name('others.services');
 });
 
 Route::prefix('auth')->group(function () {
